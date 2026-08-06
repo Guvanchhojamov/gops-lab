@@ -1,0 +1,8 @@
+go 1.25.3
+
+use (
+	./projects/deploy-engine
+	./projects/devops-cli
+	./projects/k8s-operator
+	./projects/telemetry-agent
+)
