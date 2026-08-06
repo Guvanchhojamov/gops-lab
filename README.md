@@ -10,7 +10,7 @@
 └─────────────────┴──────────────────┴─────────────────┴─────────────────┘
 ```
 
-## Directory Map
+## Map
 ```
 go-devops-lab/
 ├── go.work                   # Go workspace file (manages internal dependencies)
