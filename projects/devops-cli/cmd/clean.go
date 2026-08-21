@@ -90,14 +90,14 @@ var cleanLongsCmd = &cobra.Command{
 		}
 
 		if reportFormat == "json" {
-			data, _:=json.MarshalIndent(report, "", " ")
+			data, _ := json.MarshalIndent(report, "", " ")
 			fmt.Println(string(data))
 			return nil
 		}
 
-		dryRunMp:=map[bool]string{
-			true:"Would be freed",
-			false:"Freed",
+		dryRunMp := map[bool]string{
+			true:  "Would be freed",
+			false: "Freed",
 		}
 
 		fmt.Println("Log Cleanup Summary")
@@ -109,7 +109,7 @@ var cleanLongsCmd = &cobra.Command{
 
 		if dryRun && len(report.MatchingFiles) > 0 {
 			fmt.Println("\nFiles identified for deletion (Dry Run):")
-			for _,file:=range report.MatchingFiles {
+			for _, file := range report.MatchingFiles {
 				fmt.Printf(" - %s\n", file)
 			}
 			fmt.Println("\nRun with '--dry-run=false' to execute deletion.")
@@ -121,11 +121,11 @@ var cleanLongsCmd = &cobra.Command{
 
 // TODO: implement clean other types of files.
 
-func init(){
+func init() {
 	rootCmd.AddCommand(cleanCmd)
 	cleanCmd.AddCommand(cleanLongsCmd)
 
-	cleanLongsCmd.Flags().StringVarP(&cleanPath,"path", "p", "", "Target path to clean (required)")
+	cleanLongsCmd.Flags().StringVarP(&cleanPath, "path", "p", "", "Target path to clean (required)")
 	cleanLongsCmd.Flags().IntVarP(&maxAgeDays, "max-age-days", "a", 7, "Max file age treshold in days (default 7)")
 	cleanLongsCmd.Flags().BoolVar(&dryRun, "dry-run", true, "Sumulate deltion without executing. (Dry Run mode)")
 	cleanLongsCmd.Flags().StringVar(&reportFormat, "format", "text", "Output format (text|json)")
