@@ -1,45 +1,48 @@
 ## This repo contains simple dev tools projects.
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
-│                        GO-DEVOPS-LAB MONOREPO                          │
+│                        GOPS-LAB                                        │
 ├─────────────────┬──────────────────┬─────────────────┬─────────────────┤
-│ 1. devops-cli   │ 2. k8s-operator  │ 3. telemetry    │ 4. pipeline     │
-│  (CLI, SSH,     │  (Client-Go,     │  (Exporter,     │  (CI Runner,    │
-│  Docker SDK,    │   Kubebuilder,   │   Log Tailing,  │   Canary        │
-│  Vault, Git)    │   CRDs)          │   Health Probes)│   Deployments)  │
+│ 1. devops-cli   │ 2. telemetry     │ 3. k8s-operator │ 4. log-engine   │
+│  (Cobra, SSH,   │  (Log Chunking,  │  (Kubebuilder,  │  (gRPC Streams, │
+│  Config Parser, │   Prometheus,    │   CRDs,         │   Object Storage│
+│  Remote Exec)   │   Buffer Pools)  │   Loki Reconcile│   Query Engine) │
 └─────────────────┴──────────────────┴─────────────────┴─────────────────┘
 ```
 
 ## Map
 ```
-go-devops-lab/
-├── go.work                   # Go workspace file (manages internal dependencies)
-├── README.md                 # overview & instructions
-├── Makefile
+gops-lab/
+├── go.work                   # Go workspace file
+├── README.md                 
+├── Makefile                  # Build, test, and kind/k8s cluster automation
 │
 ├── projects/
-│   ├── devops-cli/           # Project 1: Cobra CLI, SSH, Docker, Git, Secrets
+│   ├── devops-cli/           # Project 1: Cobra CLI, Config Parsing, SSH Remote Exec
 │   │   ├── main.go
 │   │   ├── go.mod
-│   │   ├── cmd/
-│   │   └── pkg/              # Reusable logic (docker client, ssh runner, etc.)
+│   │   ├── cmd/              # Cobra commands (version, env, clean, ssh)
+│   │   └── pkg/              # SSH runner & streaming execution helpers
 │   │
-│   ├── k8s-operator/         # Project 2: Kubernetes Client-Go & Custom Operators
-│   │   ├── main.go
+│   ├── telemetry-agent/      # Project 2: Log Chunking, Buffers & Prometheus Exporter
+│   │   ├── main.go           # High-throughput log collector (Promtail/Alloy style)
 │   │   ├── go.mod
-│   │   ├── api/              # CRD definitions
-│   │   └── controllers/      # Reconciliation loops
+│   │   ├── ingester/         # Chunking, compression (snappy/gzip), sync.Pool memory tuning
+│   │   └── metrics/          # Prometheus `client_golang` metrics instrumentation
 │   │
-│   ├── telemetry-agent/      # Project 3: Observability, Metrics & Log Pipelines
-│   │   ├── main.go
+│   ├── k8s-operator/         # Project 3: Client-Go, Kubebuilder & CRD Controller
+│   │   ├── main.go           # K8s operator binary entrypoint
 │   │   ├── go.mod
-│   │   └── collector/
+│   │   ├── api/v1alpha1/     # CRD schemas (LogStack / LokiStack Custom Resources)
+│   │   └── controllers/      # Reconcile() loops managing StatefulSets, ConfigMaps & Services
 │   │
-│   └── deploy-engine/        # Project 4: CI/CD Pipelines & Canary Deployments
-│       ├── main.go
-│       └── go.mod
+│   └── log-engine/           # Project 4: Distributed Storage & gRPC Query Engine
+│       ├── main.go           # Storage engine node (Loki Ingester/Querier style)
+│       ├── go.mod
+│       ├── proto/            # Protobuf / gRPC log stream definitions
+│       └── storage/          # Object storage backend (S3/MinIO interface)
 │
-└── deploy/                   # Dockerfiles, Kind/K8s manifests for testing
-    ├── docker-compose.yaml
-    └── k8s-dev-cluster.yaml
+└── deploy/                   # Local dev environment
+    ├── docker-compose.yaml   
+    └── k8s-dev-cluster.yaml  # Kind / Minikube configuration for testing the Operator
 ```
