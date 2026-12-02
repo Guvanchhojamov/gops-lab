@@ -12,7 +12,7 @@ import (
 )
 
 var (
-	sshHost    string
+	sshHosts   []string
 	sshCmd     string
 	sshKey     string
 	sshTimeOut time.Duration
@@ -27,22 +27,38 @@ var sshExecCmd = &cobra.Command{
 	Use:   "exec",
 	Short: "Exectute remote command on target host",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		user, addr, err := parseHostTarget(sshHost)
+		targets := make([]sshclient.Target, 0, len(sshHosts))
+		for _, host := range sshHosts {
+			user, addr, err := parseHostTarget(host)
+			if err != nil {
+				return err
+			}
+			targets = append(targets, sshclient.Target{User: user, Addr: addr})
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), sshTimeOut)
+		defer cancel()
+
+		results, err := sshclient.RunMultiple(ctx, targets, sshKey, sshCmd)
 		if err != nil {
 			return err
 		}
 
-		ctx, cancel := context.WithTimeout(context.Background(), sshTimeOut)
-		defer cancel()
-		res := sshclient.RunCommand(ctx, user, addr, sshKey, sshCmd)
-		if res.Err != nil {
-			fmt.Printf("[%s] [ERROR] %v]\n", res.Host, res.Err)
-			if res.Output != "" {
-				fmt.Printf("[%s] [Output] %v\n]", res.Host, res.Output)
+		var failedCount int
+
+		for _, res := range results {
+			if res.Err != nil {
+				failedCount++
+				fmt.Printf("[%s] [ERROR] %v \n", res.Host, res.Err)
+				if res.Output != "" {
+					fmt.Printf("[%s] [FAILED-OUTPUT] %s\n", res.Host, res.Output)
+				}
+				continue
 			}
-			return res.Err
+			fmt.Printf("[%s] [OUTPUT] %s\n", res.Host, res.Output)
 		}
-		fmt.Printf("[%s] [Output] %v\n", res.Host, res.Output)
+
+		fmt.Printf("%d/%d hosts failed\n", failedCount, len(targets))
+
 		return nil
 	},
 }
@@ -62,7 +78,8 @@ func parseHostTarget(target string) (user, addr string, err error) {
 func init() {
 	home, _ := os.UserHomeDir()
 	defaultSSHKEY := filepath.Join(home, ".ssh", "id_rsa")
-	sshExecCmd.Flags().StringVarP(&sshHost, "host", "t", "", "Target host (user@host:port)")
+	sshExecCmd.Flags().StringSliceVar(&sshHosts, "hosts", nil,
+		"Target hosts ([user1@host1:port, user2@host2:port,...])")
 	sshExecCmd.Flags().StringVar(&sshCmd, "cmd", "uptime", "Command to execute")
 	sshExecCmd.Flags().StringVarP(&sshKey, "key", "k", defaultSSHKEY, "Path to Private SSH Key")
 	sshExecCmd.Flags().DurationVar(&sshTimeOut, "timeout", 10*time.Second, "Execution timeout")
