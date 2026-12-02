@@ -79,7 +79,7 @@ func init() {
 	home, _ := os.UserHomeDir()
 	defaultSSHKEY := filepath.Join(home, ".ssh", "id_rsa")
 	sshExecCmd.Flags().StringSliceVar(&sshHosts, "hosts", nil,
-		"Target hosts ([user1@host1:port, user2@host2:port,...])")
+		"Target hosts (\"user1@host1:port, user2@host2:port,...\")")
 	sshExecCmd.Flags().StringVar(&sshCmd, "cmd", "uptime", "Command to execute")
 	sshExecCmd.Flags().StringVarP(&sshKey, "key", "k", defaultSSHKEY, "Path to Private SSH Key")
 	sshExecCmd.Flags().DurationVar(&sshTimeOut, "timeout", 10*time.Second, "Execution timeout")
