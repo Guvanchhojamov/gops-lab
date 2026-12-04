@@ -1,0 +1,12 @@
+apiVersion: observability.gops.io/v1alpha1
+kind: LogStack
+metadata:
+  labels:
+    app.kubernetes.io/name: k8s-operator
+    app.kubernetes.io/managed-by: kustomize
+  name: prod-logstack-sample
+spec:
+  replicas: 3
+  image: nginx:alpine
+  retentionHours: 48
+

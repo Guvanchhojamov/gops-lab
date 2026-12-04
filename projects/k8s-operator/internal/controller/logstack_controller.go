@@ -1,0 +1,128 @@
+/*
+Copyright 2026.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package controller
+
+import (
+	"context"
+	"gops-lab/projects/k8s-operator/internal/manifests"
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
+
+	observabilityv1alpha1 "gops-lab/projects/k8s-operator/api/v1alpha1"
+)
+
+// LogStackReconciler reconciles a LogStack object
+type LogStackReconciler struct {
+	client.Client
+	Scheme *runtime.Scheme
+}
+
+// RBAC markers read by controller-gen to generate ClusterRole permissions:
+// +kubebuilder:rbac:groups=observability.gops.io,resources=logstacks,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=observability.gops.io,resources=logstacks/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=observability.gops.io,resources=logstacks/finalizers,verbs=update
+// +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups="",resources=configmaps,verbs=get;list;watch;create;update;patch;delete
+
+func (r *LogStackReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	logger := logf.FromContext(ctx)
+	// Fetch custom resource from Informer cache
+	var stack observabilityv1alpha1.LogStack
+	if err := r.Get(ctx, req.NamespacedName, &stack); err != nil {
+		if apierrors.IsNotFound(err) {
+			logger.Info("LogStack resource not found. Ignoring since object must be deleted")
+			return ctrl.Result{}, nil
+		}
+		logger.Error(err, "Failed to get LogStack")
+		return ctrl.Result{}, err
+	}
+
+	// Reconcile configMap create if missing, update if drifted.
+	cm := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      manifests.ConfigMapName(stack.Name),
+			Namespace: stack.Namespace,
+		},
+	}
+	op, err := controllerutil.CreateOrUpdate(ctx, r.Client, cm, func() error {
+		manifests.MutateConfigMap(cm, &stack)
+		return ctrl.SetControllerReference(&stack, cm, r.Scheme)
+	})
+	if err != nil {
+		logger.Error(err, "Failed to mutate/reconcile ConfigMap")
+		return ctrl.Result{}, err
+	}
+
+	if op != controllerutil.OperationResultNone {
+		logger.Info("Reconciled ConfigMap", "operation", op, "name", cm.Name)
+	}
+
+	// Reconcile the deployment (create if missing, update drifted.)
+	dep := &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      manifests.DeploymentName(stack.Name),
+			Namespace: stack.Namespace,
+		},
+	}
+
+	op, err = controllerutil.CreateOrUpdate(ctx, r.Client, dep, func() error {
+		manifests.MutateDeployment(dep, &stack)
+		return ctrl.SetControllerReference(&stack, dep, r.Scheme)
+	})
+	if err != nil {
+		logger.Error(err, "Failed to mutate/reconcile Deployment")
+		return ctrl.Result{}, err
+	}
+	if op != controllerutil.OperationResultNone {
+		logger.Info("Reconciled Deployment", "operation", op, "name", dep.Name)
+	}
+
+	// compute and update logstack.status subresource if changed.
+	newPhase := "Pending"
+	if stack.Spec.Replicas == dep.Status.ReadyReplicas && stack.Spec.Replicas > 0 {
+		newPhase = "Running"
+	} else if dep.Status.ReadyReplicas > 0 {
+		newPhase = "Degraded"
+	}
+	if stack.Status.ReadyReplicas != dep.Status.ReadyReplicas || stack.Status.Phase != newPhase {
+		stack.Status.ReadyReplicas = dep.Status.ReadyReplicas
+		stack.Status.Phase = newPhase
+		if err := r.Status().Update(ctx, &stack); err != nil {
+			logger.Error(err, "Failed to update LogStack status")
+			return ctrl.Result{}, err
+		}
+		logger.Info("Updated LogStack status", "Phase", newPhase, "readyReplicas",
+			dep.Status.ReadyReplicas)
+	}
+	return ctrl.Result{}, nil
+}
+
+// SetupWithManager wires watches: wake up Reconcile() whenever LogStack OR any owned Deploymet/ConfigMap.. changed.
+func (r *LogStackReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	return ctrl.NewControllerManagedBy(mgr).
+		For(&observabilityv1alpha1.LogStack{}).
+		Owns(&appsv1.Deployment{}).
+		Owns(&corev1.ConfigMap{}).
+		Complete(r)
+}
