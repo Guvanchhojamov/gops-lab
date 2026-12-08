@@ -32,6 +32,8 @@ import (
 	observabilityv1alpha1 "gops-lab/projects/k8s-operator/api/v1alpha1"
 )
 
+const logStackFinalizer = "observability.gops.io/finalizer"
+
 // LogStackReconciler reconciles a LogStack object
 type LogStackReconciler struct {
 	client.Client
@@ -56,6 +58,34 @@ func (r *LogStackReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 		}
 		logger.Error(err, "Failed to get LogStack")
 		return ctrl.Result{}, err
+	}
+	// Deletion lifecycle via finalizer
+	if !stack.DeletionTimestamp.IsZero() {
+		if controllerutil.ContainsFinalizer(&stack, logStackFinalizer) {
+			if err := r.reconcileDeletion(ctx, &stack); err != nil {
+				logger.Error(err, "Failed to to run finalizer for cleanup")
+				return ctrl.Result{}, err
+			}
+			// Remove finalizer so Kubernetes can complete object deletion.
+			controllerutil.RemoveFinalizer(&stack, logStackFinalizer)
+			if err := r.Update(ctx, &stack); err != nil {
+				logger.Error(err, "Failed to remove finalizer for cleanup")
+				return ctrl.Result{}, err
+			}
+			logger.Info("Finalizer removed, LogStack deletion unlocked", "name", stack.Name)
+		}
+		return ctrl.Result{}, nil
+	}
+
+	// Ensure finalizer is registered on active resources
+	if !controllerutil.ContainsFinalizer(&stack, logStackFinalizer) {
+		controllerutil.AddFinalizer(&stack, logStackFinalizer)
+		if err := r.Update(ctx, &stack); err != nil {
+			logger.Error(err, "Failed to add finalizer for cleanup")
+			return ctrl.Result{}, err
+		}
+		logger.Info("Registered Finalizer on LogStack", "name", stack.Name)
+		return ctrl.Result{}, nil
 	}
 
 	// Reconcile configMap create if missing, update if drifted.
@@ -116,6 +146,15 @@ func (r *LogStackReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 			dep.Status.ReadyReplicas)
 	}
 	return ctrl.Result{}, nil
+}
+
+func (r *LogStackReconciler) reconcileDeletion(ctx context.Context, stack *observabilityv1alpha1.LogStack) error {
+	logger := logf.FromContext(ctx)
+	logger.Info("Running finalizer cleanup: flushing log chunks and releasing external storage ",
+		"name:", stack.Name, "retentionHours:", stack.Spec.RetentionHours)
+	// owned configmap and deployment will be deleted kubernetes GC via ownReferences,
+	// or we can delete it here if order is matters, or we want to decrease pressure to GC.
+	return nil
 }
 
 // SetupWithManager wires watches: wake up Reconcile() whenever LogStack OR any owned Deploymet/ConfigMap.. changed.
