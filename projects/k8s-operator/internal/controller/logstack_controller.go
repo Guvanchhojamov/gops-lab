@@ -21,13 +21,16 @@ import (
 	"gops-lab/projects/k8s-operator/internal/manifests"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	"time"
 
 	observabilityv1alpha1 "gops-lab/projects/k8s-operator/api/v1alpha1"
 )
@@ -129,21 +132,51 @@ func (r *LogStackReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	}
 
 	// compute and update logstack.status subresource if changed.
-	newPhase := "Pending"
+
+	oldStatus := stack.Status.DeepCopy()
+
+	newPhase := observabilityv1alpha1.LogStackPhasePending
 	if stack.Spec.Replicas == dep.Status.ReadyReplicas && stack.Spec.Replicas > 0 {
-		newPhase = "Running"
+		newPhase = observabilityv1alpha1.LogStackPhaseRunning
 	} else if dep.Status.ReadyReplicas > 0 {
-		newPhase = "Degraded"
+		newPhase = observabilityv1alpha1.LogStackPhaseDegraded
 	}
-	if stack.Status.ReadyReplicas != dep.Status.ReadyReplicas || stack.Status.Phase != newPhase {
-		stack.Status.ReadyReplicas = dep.Status.ReadyReplicas
-		stack.Status.Phase = newPhase
+	stack.Status.ReadyReplicas = dep.Status.ReadyReplicas
+	stack.Status.Phase = newPhase
+
+	isAvailable := stack.Spec.Replicas == dep.Status.AvailableReplicas
+	isDegraded := dep.Status.AvailableReplicas > 0 && dep.Status.ReadyReplicas < stack.Spec.Replicas
+	isProgressing := dep.Status.ReadyReplicas < stack.Spec.Replicas
+
+	apimeta.SetStatusCondition(&stack.Status.Conditions, metav1.Condition{
+		Type:    observabilityv1alpha1.ConditionTypeAvailable,
+		Status:  boolToConditionStatus(isAvailable),
+		Reason:  reasonForAvailable(isAvailable),
+		Message: "All requested log-ingester replicas are available",
+	})
+	apimeta.SetStatusCondition(&stack.Status.Conditions, metav1.Condition{
+		Type:    observabilityv1alpha1.ConditionTypeProgressing,
+		Status:  boolToConditionStatus(isProgressing),
+		Reason:  reasonForProgressing(isProgressing),
+		Message: "LogStack deployment progressing",
+	})
+	apimeta.SetStatusCondition(&stack.Status.Conditions, metav1.Condition{
+		Type:    observabilityv1alpha1.ConditionTypeDegraded,
+		Status:  boolToConditionStatus(isDegraded),
+		Reason:  reasonForDegraded(isDegraded),
+		Message: "LogStack deployment degraded one or more replicas are unavailable",
+	})
+
+	if !equality.Semantic.DeepEqual(&stack.Status, oldStatus) {
 		if err := r.Status().Update(ctx, &stack); err != nil {
+			if apierrors.IsConflict(err) {
+				return ctrl.Result{RequeueAfter: 150 * time.Millisecond}, nil
+			}
 			logger.Error(err, "Failed to update LogStack status")
 			return ctrl.Result{}, err
 		}
-		logger.Info("Updated LogStack status", "Phase", newPhase, "readyReplicas",
-			dep.Status.ReadyReplicas)
+		logger.Info("Updated LogStack status", "status", stack.Status.Phase, "readyReplicas",
+			stack.Status.ReadyReplicas)
 	}
 	return ctrl.Result{}, nil
 }
@@ -164,4 +197,33 @@ func (r *LogStackReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&appsv1.Deployment{}).
 		Owns(&corev1.ConfigMap{}).
 		Complete(r)
+}
+
+// helper functions for conditions.
+func boolToConditionStatus(status bool) metav1.ConditionStatus {
+	if status {
+		return metav1.ConditionTrue
+	}
+	return metav1.ConditionFalse
+}
+
+func reasonForAvailable(available bool) string {
+	if available {
+		return observabilityv1alpha1.ReasonMinimumReplicasAvailable
+	}
+	return observabilityv1alpha1.ReasonMinimumReplicasUnavailable
+}
+
+func reasonForProgressing(progressing bool) string {
+	if progressing {
+		return observabilityv1alpha1.ReasonReplicasSetUpdated
+	}
+	return observabilityv1alpha1.ReasonNewReplicaSetAvailable
+}
+
+func reasonForDegraded(degraded bool) string {
+	if degraded {
+		return observabilityv1alpha1.ReasonPartialReplicasReady
+	}
+	return observabilityv1alpha1.ReasonHealthy
 }

@@ -24,6 +24,29 @@ import (
 // EDIT THIS FILE!  THIS IS SCAFFOLDING FOR YOU TO OWN!
 // NOTE: json tags are required.  Any new fields you add must have json tags for the fields to be serialized.
 
+type LogStackPhase string
+
+const (
+	LogStackPhasePending  LogStackPhase = "Pending"
+	LogStackPhaseRunning  LogStackPhase = "Running"
+	LogStackPhaseDegraded LogStackPhase = "Degraded"
+)
+
+const (
+	ConditionTypeAvailable   = "Available"
+	ConditionTypeProgressing = "Progressing"
+	ConditionTypeDegraded    = "Degraded"
+)
+
+const (
+	ReasonMinimumReplicasAvailable   = "MinimumReplicasAvailable"
+	ReasonMinimumReplicasUnavailable = "MinimumReplicasUnavailable"
+	ReasonReplicasSetUpdated         = "ReplicasSetUpdated"
+	ReasonNewReplicaSetAvailable     = "NewReplicaSetAvailable"
+	ReasonPartialReplicasReady       = "PartialReplicasReady"
+	ReasonHealthy                    = "Healthy"
+)
+
 // LogStackSpec defines the desired state of LogStack
 type LogStackSpec struct {
 
@@ -71,7 +94,7 @@ type LogStackStatus struct {
 	ReadyReplicas int32 `json:"readyReplicas,omitempty"`
 
 	// Phase summarizes the lifecircle states (Pending, Running, Degraded)
-	Phase string `json:"phase,omitempty"`
+	Phase LogStackPhase `json:"phase,omitempty"`
 }
 
 // +kubebuilder:object:root=true

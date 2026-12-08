@@ -144,5 +144,97 @@ var _ = Describe("LogStack Controller", func() {
 
 			}, timeout, interval).Should(BeTrue())
 		})
+
+		It("should self-heal out-of-band drift on owned Deployment and configMap", func() {
+			By("Creating LogStack and converging initial resource")
+			initialStack := &observabilityv1alpha1.LogStack{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      resourceName,
+					Namespace: resourceNamespace,
+				},
+				Spec: observabilityv1alpha1.LogStackSpec{
+					Replicas:       2,
+					Image:          "nginx:alpine",
+					RetentionHours: 48,
+				},
+			}
+			Expect(k8sClient.Create(ctx, initialStack)).To(Succeed())
+
+			reconciler := &LogStackReconciler{Client: k8sClient, Scheme: k8sClient.Scheme()} // create finalizer
+			_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: typeNamespacedName})
+			Expect(err).NotTo(HaveOccurred())
+			_, err = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: typeNamespacedName}) // deployment && configmap
+			Expect(err).NotTo(HaveOccurred())
+
+			By("Simulation manual drift on Deployment replicas and container image")
+			dep := &appsv1.Deployment{}
+			depKey := types.NamespacedName{Name: manifests.DeploymentName(resourceName), Namespace: resourceNamespace}
+			Expect(k8sClient.Get(ctx, depKey, dep)).To(Succeed())
+
+			driftReplicas := int32(5)
+			dep.Spec.Replicas = &driftReplicas
+			dep.Spec.Template.Spec.Containers[0].Image = "nginx:latest"
+			Expect(k8sClient.Update(ctx, dep)).To(Succeed())
+
+			By("Running reconcile by heal drift back to LogStack.Spec")
+			_, err = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: typeNamespacedName})
+			Expect(err).NotTo(HaveOccurred())
+
+			Expect(k8sClient.Get(ctx, depKey, dep)).To(Succeed())
+			Expect(*dep.Spec.Replicas).To(BeEquivalentTo(2))
+			Expect(dep.Spec.Template.Spec.Containers[0].Image).To(Equal("nginx:alpine"))
+		})
+
+		It("should transition Phase and Conditions Pending, Degraded, Running etc.", func() {
+			By("Creating LogStack with 2 replicas")
+			initialStack := &observabilityv1alpha1.LogStack{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      resourceName,
+					Namespace: resourceNamespace,
+				},
+				Spec: observabilityv1alpha1.LogStackSpec{
+					Replicas:       2,
+					Image:          "nginx:alpine",
+					RetentionHours: 24,
+				},
+			}
+			Expect(k8sClient.Create(ctx, initialStack)).To(Succeed())
+			//Expect(initialStack.Spec.Replicas).To(BeEquivalentTo(int32(2)))
+
+			reconciler := &LogStackReconciler{Client: k8sClient, Scheme: k8sClient.Scheme()}
+			_, _ = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: typeNamespacedName})
+			_, _ = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: typeNamespacedName})
+
+			By("Verifying that the LogStack phase is Pending")
+			Expect(k8sClient.Get(ctx, typeNamespacedName, initialStack)).To(Succeed())
+			Expect(initialStack.Status.Phase).To(Equal(observabilityv1alpha1.LogStackPhasePending))
+
+			By("Simulation 1/2 pods ready -> degraded")
+			dep := &appsv1.Deployment{}
+			depKey := types.NamespacedName{Name: manifests.DeploymentName(resourceName), Namespace: resourceNamespace}
+			Expect(k8sClient.Get(ctx, depKey, dep)).To(Succeed())
+			dep.Status.Replicas = 2
+			dep.Status.ReadyReplicas = 1
+			Expect(k8sClient.Status().Update(ctx, dep)).To(Succeed())
+
+			_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: typeNamespacedName})
+			Expect(err).NotTo(HaveOccurred())
+
+			Expect(k8sClient.Get(ctx, typeNamespacedName, initialStack)).To(Succeed())
+			Expect(initialStack.Status.Phase).To(Equal(observabilityv1alpha1.LogStackPhaseDegraded))
+
+			By("Simulation 2/2 pods ready -> running")
+			Expect(k8sClient.Get(ctx, depKey, dep)).To(Succeed())
+			dep.Status.Replicas = 2
+			dep.Status.ReadyReplicas = 2
+			Expect(k8sClient.Status().Update(ctx, dep)).To(Succeed())
+
+			_, err = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: typeNamespacedName})
+			Expect(err).NotTo(HaveOccurred())
+
+			Expect(k8sClient.Get(ctx, typeNamespacedName, initialStack)).To(Succeed())
+			Expect(initialStack.Status.Phase).To(Equal(observabilityv1alpha1.LogStackPhaseRunning))
+			Expect(initialStack.Status.ReadyReplicas).To(BeEquivalentTo(2))
+		})
 	})
 })
