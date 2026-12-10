@@ -97,7 +97,7 @@ func (c *Chunker) AddEntry(entry LogEntry, now time.Time) *Chunk {
 	sb.chunk.Entries = append(sb.chunk.Entries, entry)
 	sb.chunk.RawBytes += entryBytes
 
-	if len(sb.chunk.Entries) > c.cnf.MaxEntries || sb.chunk.RawBytes > c.cnf.MaxBytes {
+	if len(sb.chunk.Entries) >= c.cnf.MaxEntries || sb.chunk.RawBytes >= c.cnf.MaxBytes {
 		sealed := sb.chunk
 		delete(c.streams, key)
 		return sealed
@@ -111,7 +111,7 @@ func (c *Chunker) FlushExpired(now time.Time) []*Chunk {
 	defer c.mu.Unlock()
 	var expiredChunks []*Chunk
 	for key, sb := range c.streams {
-		if now.Sub(sb.chunk.CreatedAt) > c.cnf.MaxAge {
+		if now.Sub(sb.chunk.CreatedAt) >= c.cnf.MaxAge {
 			expiredChunks = append(expiredChunks, sb.chunk)
 			delete(c.streams, key)
 		}
