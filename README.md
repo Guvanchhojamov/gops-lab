@@ -1,4 +1,4 @@
-## This repo contains simple dev tools projects.
+## Projects repository
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
 │                        GOPS-LAB                                        │

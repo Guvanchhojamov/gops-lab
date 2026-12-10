@@ -1,8 +1,8 @@
 go 1.26.0
 
 use (
-	./projects/deploy-engine
 	./projects/devops-cli
 	./projects/k8s-operator
+	./projects/log-engine
 	./projects/telemetry-agent
 )
