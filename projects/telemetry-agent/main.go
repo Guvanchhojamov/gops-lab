@@ -91,7 +91,13 @@ func main() {
 		}
 	}()
 
-	// Simple producer for test.
+	// We should use ReadLines function here to read events from some stream .log file stdout/stderr or any other resource.
+	//wg.Add(1)
+	//go func() {
+	//	// TODO: add readlines with linesoutput channel.
+	//}()
+
+	// Simple producer for test. Source test.
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
