@@ -3,6 +3,7 @@ package apiv1
 import (
 	"fmt"
 	"github.com/Guvanchhojamov/gops-lab/projects/log-engine/storage"
+	"github.com/sirupsen/logrus"
 	"io"
 	"strings"
 	"sync/atomic"
@@ -53,13 +54,13 @@ func (s *Server) PushStream(stream LogIngestService_PushStreamServer) error {
 		if len(payload) == 0 {
 			payload = serializeEntries(batch.GetEntries())
 		}
-		teneant := sanitizeSegment(batch.GetTenant(), "default")
+		tenant := sanitizeSegment(batch.GetTenant(), "default")
 		streamKey := sanitizeSegment(batch.GetStreamKey(), "unlabeled")
 		codec := sanitizeSegment(batch.GetCodec(), "raw")
 		now := time.Now().UTC()
 		n := s.seq.Add(1)
 		key := fmt.Sprintf("%s/%s/%s/%d-%06d.%s",
-			teneant,
+			tenant,
 			streamKey,
 			now.Format(time.DateOnly),
 			now.UnixNano(),
@@ -70,6 +71,8 @@ func (s *Server) PushStream(stream LogIngestService_PushStreamServer) error {
 			return fmt.Errorf("put chunk: %w", err)
 		}
 		chunks += 1
+
+		logrus.Infof("stored: %s", key)
 	}
 }
 
@@ -108,10 +111,10 @@ func serializeEntries(entries []*LogEntry) []byte {
 	return out
 }
 
-func sanitizeSegment(val, fallbak string) string {
-	trimmed := strings.TrimSpace(fallbak)
+func sanitizeSegment(val, fallback string) string {
+	trimmed := strings.TrimSpace(val)
 	if len(trimmed) == 0 {
-		return fallbak
+		return fallback
 	}
 	replacer := strings.NewReplacer("/", "_", "\\", "_", "..", "_")
 	return replacer.Replace(trimmed)

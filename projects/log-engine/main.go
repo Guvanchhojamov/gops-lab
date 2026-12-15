@@ -36,9 +36,9 @@ func main() {
 	grpcServer := grpc.NewServer()
 	apiv1.RegisterLogIngestServiceServer(grpcServer, ingestSrv)
 
-	errChan := make(chan error)
+	errChan := make(chan error, 1)
 	go func() {
-		logrus.Infof("grpc log-engine listening on %s", grpcServer)
+		logrus.Infof("grpc log-engine listening on %s", grpcAddr)
 		if servErr := grpcServer.Serve(listen); servErr != nil && !errors.Is(servErr, grpc.ErrServerStopped) {
 			errChan <- servErr
 		}
@@ -46,11 +46,13 @@ func main() {
 	}()
 	select {
 	case <-ctx.Done():
+		stop()
 		logrus.Info("shutting down log-engine...")
 	case srvErr := <-errChan:
 		if srvErr != nil {
 			logrus.Infof("grpc server error: %v", srvErr)
 		}
+		return
 	}
 
 	stopped := make(chan struct{})
@@ -61,7 +63,7 @@ func main() {
 	select {
 	case <-stopped:
 		logrus.Info("log-engine stopped cleanly.")
-	case <-time.After(5 * time.Second):
+	case <-time.After(3 * time.Second):
 		logrus.Info("log-engine stop timed out, force stop.")
 		grpcServer.Stop()
 	}
