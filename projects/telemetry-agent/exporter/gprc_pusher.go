@@ -74,8 +74,9 @@ func (p *LogGRPCPusher) PushRawEntries(ctx context.Context, entries []*apiv1.Log
 }
 
 func (p *LogGRPCPusher) PushEncodedChunk(ctx context.Context, codec string, chunk []byte) (*apiv1.PushResult, error) {
-	if codec == "" {
-		p.cfg.Codec = codec
+	c := p.cfg.Codec
+	if codec != "" {
+		c = codec
 	}
 	stream, err := p.client.PushStream(ctx)
 	if err != nil {
@@ -84,7 +85,7 @@ func (p *LogGRPCPusher) PushEncodedChunk(ctx context.Context, codec string, chun
 	if err := stream.Send(&apiv1.LogBatch{
 		Tenant:       p.cfg.Tenant,
 		StreamKey:    p.cfg.StreamKey,
-		Codec:        p.cfg.Codec,
+		Codec:        c,
 		EncodedChunk: chunk,
 	}); err != nil {
 		return nil, fmt.Errorf("stream encoded chunk send: %w", err)

@@ -113,6 +113,12 @@ func main() {
 	}
 
 	go func() {
+		logrus.Infof("Starting telemetry-agent tenant=%s stream_key=%s target=%s",
+			envOrDefault("LOG_TENANT", "default"),
+			envOrDefault("LOG_STREAM_KEY", "telemetry-agent"),
+			envOrDefault("LOG_ENGINE_ADDR", "localhost:9090"),
+		)
+
 		logrus.Infof("Serving metrics on http://localhost%s/metrics", metricsAddr)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logrus.Printf("Error serving metrics on http://localhost%s/metrics: %v", metricsAddr, err)
@@ -180,13 +186,14 @@ func main() {
 	<-ctx.Done()
 	logrus.Infof("Shutting down telemetry-agent. Flushing remaining chunks...")
 	wg.Wait()
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
 	for _, ch := range chunker.FlushAll() {
 		handleChunkWithMetrics(ch, "shutdown")
 	}
 	collector.ActiveChunks.Set(0)
 
-	shutdownCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		logrus.Errorf("Error shutting down telemetry-agent server: %v", err)
 	}
