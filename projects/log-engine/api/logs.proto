@@ -1,0 +1,41 @@
+syntax = "proto3";
+
+package logengine.api.v1;
+
+option go_package = "gops-lab/projects/log-engine/api;apiv1";
+
+message LogEntry {
+  int64 timestamp_unix_nano = 1;
+  bytes line = 2;
+  map<string,string> labels = 3;
+}
+
+message LogBatch {
+  string tenant = 1;
+  string stream_key = 2;
+  repeated LogEntry entries = 3;
+  string codec = 4;
+  bytes encoded_chunk = 5; //optional
+}
+
+message PushResult {
+  uint64 batches_received = 1;
+  uint64 entries_received = 2;
+  uint64 chunks_stored = 3;
+}
+
+message QueryRequest {
+  string prefix = 1;
+  int64 start_unix_nano = 2;
+  int64 end_unix_nano = 3;
+}
+
+message ChunkPayload {
+  string key = 1;
+  bytes data = 2; 
+}
+
+service LogIngestService {
+  rpc PushStream(stream LogBatch) returns (PushResult);
+  rpc QueryChunks(QueryRequest) returns (stream ChunkPayload);
+}
