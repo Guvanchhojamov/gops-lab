@@ -2,6 +2,7 @@ package apiv1
 
 import (
 	"fmt"
+	"github.com/Guvanchhojamov/gops-lab/projects/log-engine/query"
 	"github.com/Guvanchhojamov/gops-lab/projects/log-engine/storage"
 	"github.com/sirupsen/logrus"
 	"io"
@@ -12,16 +13,21 @@ import (
 
 type Server struct {
 	UnimplementedLogIngestServiceServer
-	store storage.ChunkStorage
-	seq   atomic.Uint64
+	store       storage.ChunkStorage
+	queryEngine *query.Engine
+	seq         atomic.Uint64
 }
 
-func NewServer(store storage.ChunkStorage) (*Server, error) {
+func NewServer(store storage.ChunkStorage, qEngine *query.Engine) (*Server, error) {
 	if store == nil {
 		return nil, fmt.Errorf("nil chunk storage")
 	}
+	if qEngine == nil {
+		qEngine = query.NewEngine(store, query.DefaultChunkDecoder{})
+	}
 	return &Server{
-		store: store,
+		store:       store,
+		queryEngine: qEngine,
 	}, nil
 }
 
@@ -78,26 +84,42 @@ func (s *Server) PushStream(stream LogIngestService_PushStreamServer) error {
 
 func (s *Server) QueryChunks(req *QueryRequest, stream LogIngestService_QueryChunksServer) error {
 	ctx := stream.Context()
-	keys, err := s.store.List(ctx, req.GetPrefix())
-	if err != nil {
-		return fmt.Errorf("list chunks: %w", err)
+	q := query.LogQuery{
+		Prefix:        req.GetPrefix(),
+		Labels:        nil,
+		StartUnixNano: req.GetStartUnixNano(),
+		EndUnixNano:   req.GetEndUnixNano(),
 	}
-	for _, key := range keys {
-		if err = ctx.Err(); err != nil {
-			return err
-		}
-		data, err := s.store.Get(ctx, key)
-		if err != nil {
-			return fmt.Errorf("get chunk: %w", err)
-		}
-		if err = stream.Send(&ChunkPayload{
+
+	onRecord := func(key string, data []byte) error {
+		return stream.Send(&ChunkPayload{
 			Key:  key,
 			Data: data,
-		}); err != nil {
-			return err
-		}
+		})
 	}
-	return nil
+
+	return s.queryEngine.Execute(ctx, q, onRecord)
+
+	//keys, err := s.store.List(ctx, req.GetPrefix())
+	//if err != nil {
+	//	return fmt.Errorf("list chunks: %w", err)
+	//}
+	//for _, key := range keys {
+	//	if err = ctx.Err(); err != nil {
+	//		return err
+	//	}
+	//	data, err := s.store.Get(ctx, key)
+	//	if err != nil {
+	//		return fmt.Errorf("get chunk: %w", err)
+	//	}
+	//	if err = stream.Send(&ChunkPayload{
+	//		Key:  key,
+	//		Data: data,
+	//	}); err != nil {
+	//		return err
+	//	}
+	//}
+	//return nil
 }
 
 func serializeEntries(entries []*LogEntry) []byte {

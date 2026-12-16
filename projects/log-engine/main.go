@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	apiv1 "github.com/Guvanchhojamov/gops-lab/projects/log-engine/api"
+	"github.com/Guvanchhojamov/gops-lab/projects/log-engine/query"
 	"github.com/Guvanchhojamov/gops-lab/projects/log-engine/storage"
 	"github.com/sirupsen/logrus"
 	"google.golang.org/grpc"
@@ -24,7 +25,11 @@ func main() {
 	if err != nil {
 		logrus.Fatalf("Failed to build store: %v", err)
 	}
-	ingestSrv, err := apiv1.NewServer(store)
+
+	queryEngine := query.NewEngine(store, query.DefaultChunkDecoder{})
+
+	ingestSrv, err := apiv1.NewServer(store, queryEngine)
+
 	if err != nil {
 		logrus.Fatalf("Failed to create ingest server: %v", err)
 	}

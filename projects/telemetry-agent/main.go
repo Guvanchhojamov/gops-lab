@@ -178,6 +178,7 @@ func main() {
 				if sealed := chunker.AddEntry(entry, now); sealed != nil {
 					handleChunkWithMetrics(sealed, "count_or_size")
 				}
+				seq++
 				collector.ActiveChunks.Set(float64(chunker.ActiveStreamCount()))
 			}
 		}
