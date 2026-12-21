@@ -1,0 +1,57 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: log-engine
+  labels:
+    app: log-engine
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: log-engine
+  template:
+    metadata:
+      labels:
+        app: log-engine
+    spec:
+      containers:
+        - name: log-engine
+          image: docker.io/guwanchh/log-engine:dev-amd64
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 9090
+              name: grpc
+          env:
+            - name: GRPC_ADDR
+              value: ":9090"
+            - name: STORAGE_TYPE
+              value: "local"
+            - name: STORAGE_DIR
+              value: "/data/chunks"
+          volumeMounts:
+            - mountPath: /data
+              name: chunk-data
+          readinessProbe:
+            tcpSocket:
+              port: 9090
+            initialDelaySeconds: 3
+            periodSeconds: 5
+      volumes:
+        - name: chunk-data
+          emptyDir: { }
+---
+apiVersion: v1
+kind: Service
+metadata:
+    name: log-engine
+spec:
+    selector:
+        app: log-engine
+    ports:
+      - name: grpc
+        port: 9090
+        targetPort: 9090
+
+
+
+
