@@ -1,0 +1,62 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: telemetry-agent
+  labels:
+    app: telemetry-agent
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: telemetry-agent
+  template:
+    metadata:
+      labels:
+        app: telemetry-agent
+    spec:
+      containers:
+        - name: telemetry-agent
+          image: docker.io/guwanchh/telemetry-agent:dev-amd64
+          ports:
+            - containerPort: 2112
+              name: metrics
+          env:
+            - name: LOG_ENGINE_ADDR
+              value: "log-engine:9090"
+            - name: LOG_TENANT
+              value: "production"
+            - name: LOG_STREAM_KEY
+              value: "payment-svc"
+            - name: LOG_PUSH_MODE
+              value: "encoded"
+          readinessProbe:
+            httpGet:
+              path: /metrics
+              port: 2112
+            initialDelaySeconds: 3
+            periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: telemetry-agent
+spec:
+  selector:
+    app: telemetry-agent
+  ports:
+    - name: metrics
+      port: 2112
+      targetPort: 2112
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: telemetry-agent-metrics
+spec:
+  to:
+    kind: Service
+    name: telemetry-agent
+  port:
+    targetPort: metrics
+  tls:
+    termination: edge
